@@ -86,8 +86,10 @@ IFS="$FIELD_SEP" read -r rate_limits_json captured_at cwd model total_tok used_p
 
 # Orca-Worker auf Konto B oder C laufen unter eigenem CLAUDE_CONFIG_DIR, und Claude Code
 # liest die Identitaet dann aus dessen .claude.json. Die Statuszeile erbt die Variable.
-# Ein eigener Ordner gehoert genau einem Konto: Die Limits dieser Session sind dann sicher
-# die des Logins, die Zuordnung ueber den Wochen-Reset unten entfaellt.
+# Ein eigener Ordner gehoert einem Konto: Kennt dessen Login noch kein laufendes Fenster,
+# gehoert der Stand ihm, auch wenn ein fremder Snapshot denselben Wochen-Reset traegt.
+# Laeuft schon ein Fenster, gilt die Zuordnung ueber den Wochen-Reset unten wie sonst,
+# denn ein /login im Ordner laesst offene Sessions das alte Konto melden.
 claude_identity="${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}"
 claude_identity="${claude_identity:-$HOME/.claude.json}"
 own_login=false
@@ -141,7 +143,7 @@ IFS="$FIELD_SEP" read -r login_read login_uuid acct_owner acct_replace first_see
   ($claude[0].oauthAccount.accountUuid // "") as $login
   | snapshots as $all
   | ($all | map(select(.uuid == $login)) | first | .rate_limits.seven_day.resets_at // 0) as $known
-  | (if $login == "" or $r == "" or $own_login then [$login, 0]
+  | (if $login == "" or $r == "" or ($own_login and $known <= $now) then [$login, 0]
      else ($r | tonumber) as $reset
        | [$all[] | select(.rate_limits.seven_day.resets_at == $reset) | .uuid] as $hits
        | any($all[]; .uuid != $login and .rate_limits.seven_day.resets_at == $known) as $poisoned

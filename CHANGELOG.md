@@ -6,7 +6,7 @@ What changed in each release, in plain words. Newest first.
 
 ### Added
 
-- **Sessions with their own config folder are counted for their own account.** Claude Code reads the login from `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is set, for example for agents that run on a second subscription. The status line now does the same. Such a folder belongs to exactly one account, so its readings go straight to it instead of being matched by the weekly reset. Only sessions without the variable write `~/.claude/jarvis-rate-limits.json`, so that file no longer jumps between accounts.
+- **Sessions with their own config folder are counted for their own account.** Claude Code reads the login from `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is set, for example for agents that run on a second subscription. The status line now does the same. Such a folder belongs to one account, so as long as that account has no running weekly window on record, its readings go straight to it, even when another account shares the weekly reset. Only sessions without the variable write `~/.claude/jarvis-rate-limits.json`, so that file no longer jumps between accounts.
 
 ### Fixed
 

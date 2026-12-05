@@ -97,7 +97,7 @@ Accounts are labelled `A`, `B`, `C` in the order they were first seen. The UUID 
 
 **Numbers land on the account they came from, not on the one you're logged into.** `/login` is global, but the limits in a session's payload come from that session's last reply, so sessions that were open before you switched keep reporting the old account. The status line tells them apart by the weekly `resets_at`, which is a different moment for every account. A reading that matches no known window and can't be a new window of the logged-in account is dropped rather than filed under the wrong name. Within one window usage never goes down, so a lower reading than the stored one is an older reply and is ignored as well.
 
-**Sessions with their own config folder belong to their account.** Claude Code reads the login from `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is set, and the status line inherits the variable. Such a folder holds exactly one login, so its readings go straight to that account and the matching by weekly reset is skipped. The snapshots under `~/.claude/statusline-accounts/` stay shared, so every session sees all accounts.
+**Sessions with their own config folder belong to their account.** Claude Code reads the login from `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is set, and the status line inherits the variable. Such a folder holds one login, so while that account has no running weekly window on record, its readings go straight to it, even if another account happens to share the weekly reset. Once its window is known, readings are matched by weekly reset as usual, because a `/login` inside the folder leaves open sessions reporting the old account. The snapshots under `~/.claude/statusline-accounts/` stay shared, so every session sees all accounts.
 
 **The inactive account's numbers are exact.** Nothing can move its usage without a session reporting it, and if its window expires while it sits idle, it is back to zero: its own `resets_at` says so.
 
@@ -277,7 +277,7 @@ Rate-limit keys drift between CLI versions (`weekly` vs `seven_day`), so the scr
 
 ### Rate-limit snapshot
 
-The Claude Code Agent SDK doesn't expose rate-limit usage: only this status line payload carries it. So on every refresh the script also tees a small snapshot to `~/.claude/jarvis-rate-limits.json`. Only sessions without `CLAUDE_CONFIG_DIR` write it, so the file always describes the account you're logged into system-wide instead of jumping between accounts:
+The Claude Code Agent SDK doesn't expose rate-limit usage: only this status line payload carries it. So on every refresh the script also tees a small snapshot to `~/.claude/jarvis-rate-limits.json`. Only sessions without `CLAUDE_CONFIG_DIR` write it, so sessions running on other accounts through their own config folder no longer mix into it:
 
 ```json
 { "rate_limits": { ... }, "captured_at": 1751021400 }

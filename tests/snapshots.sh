@@ -142,26 +142,38 @@ check_wk_dims_foreign_accounts() {
   printf 'ok     snapshots (fremde Accounts im wk-Segment abgeblendet)\n'
 }
 
-# Konto-Erkennung ueber CLAUDE_CONFIG_DIR: ~/.claude.json nennt A, der eigene Ordner des
-# Workers nennt B. As Snapshot traegt denselben Wochen-Reset wie der Payload, ueber den
-# Reset ginge der Stand also an A. Mit eigenem Ordner gehoert er sicher B, A bleibt
-# unangetastet, und der Jarvis-Snapshot entsteht nicht, den schreibt nur das Systemkonto.
-check_config_dir_owns_reading() {
-  local home accounts captured_a captured_b
-  home=$(mktemp -d)
-  accounts="$home/.claude/statusline-accounts"
+# Legt die Konstellation der Konfigordner-Checks an: ~/.claude.json nennt A, der eigene
+# Ordner konto-b nennt B. As Snapshot traegt denselben Wochen-Reset wie der Payload
+# zwei-accounts, ueber den Reset ginge der Stand also an A. Das zweite Argument ist der
+# Offset von Bs Wochen-Reset zu jetzt: negativ heisst, Bs Fenster ist abgelaufen.
+setup_config_dir_case() {
+  local home=$1 wk_off_b=$2
   (
     # shellcheck source=tests/setup/lib.sh
     . "$root/tests/setup/lib.sh"
-    setup_accounts "$home" "$test_now" 78 77760 40 -3600
+    setup_accounts "$home" "$test_now" 78 "$wk_off_b" 40 -3600
     write_snapshot "$home" "$ACCT_A" "$((test_now - 100))" "$((test_now - 600))" \
       20 1789318800 10 "$((test_now + 3600))"
     mkdir -p "$home/konto-b"
     printf '{ "oauthAccount": { "accountUuid": "%s" } }\n' "$ACCT_B" > "$home/konto-b/.claude.json"
   )
-  HOME="$home" NO_COLOR=1 STATUSLINE_NOW="$test_now" CLAUDE_CONFIG_DIR="$home/konto-b" \
+}
+
+run_as_config_dir_b() {
+  HOME="$1" NO_COLOR=1 STATUSLINE_NOW="$test_now" CLAUDE_CONFIG_DIR="$1/konto-b" \
     env -u ENABLE_PROMPT_CACHING_1H bash "$root/statusline.sh" \
     < "$root/tests/fixtures/zwei-accounts.json" >/dev/null
+}
+
+# Bs Fenster ist abgelaufen: Mit eigenem Ordner gehoert der Stand B, obwohl der Reset zu A
+# passt. A bleibt unangetastet, und der Jarvis-Snapshot entsteht nicht, den schreibt nur
+# das Systemkonto.
+check_config_dir_owns_reading() {
+  local home accounts captured_a captured_b
+  home=$(mktemp -d)
+  accounts="$home/.claude/statusline-accounts"
+  setup_config_dir_case "$home" -3600
+  run_as_config_dir_b "$home"
   captured_a=$(jq -r '.captured_at' "$accounts/$acct_a.json")
   captured_b=$(jq -r '.captured_at' "$accounts/$acct_b.json")
   if [ -e "$home/.claude/jarvis-rate-limits.json" ]; then
@@ -175,6 +187,24 @@ check_config_dir_owns_reading() {
     return 1
   fi
   printf 'ok     snapshots (eigener Konfigordner bestimmt das Konto)\n'
+}
+
+# Bs Fenster laeuft noch mit einem anderen Reset: Der Stand stammt aus einer Session von
+# vor einem /login im Ordner. Er geht ueber den Wochen-Reset an A, nicht an B.
+check_config_dir_keeps_reset_matching() {
+  local home accounts captured_a captured_b
+  home=$(mktemp -d)
+  accounts="$home/.claude/statusline-accounts"
+  setup_config_dir_case "$home" 77760
+  run_as_config_dir_b "$home"
+  captured_a=$(jq -r '.captured_at' "$accounts/$acct_a.json")
+  captured_b=$(jq -r '.captured_at' "$accounts/$acct_b.json")
+  rm -rf "$home"
+  if [ "$captured_a" != "$test_now" ] || [ "$captured_b" = "$test_now" ]; then
+    printf 'FEHLER snapshots: alter Stand ging an B (%s) statt an A (%s)\n' "$captured_b" "$captured_a"
+    return 1
+  fi
+  printf 'ok     snapshots (laufendes Fenster im Konfigordner zaehlt den Reset)\n'
 }
 
 # Gegenprobe ohne CLAUDE_CONFIG_DIR: dieselbe Konstellation ordnet den Stand ueber den
@@ -211,5 +241,6 @@ check_mail_follows_login || failed=1
 check_mail_not_given_to_foreign_owner || failed=1
 check_wk_dims_foreign_accounts || failed=1
 check_config_dir_owns_reading || failed=1
+check_config_dir_keeps_reset_matching || failed=1
 check_without_config_dir_uses_home || failed=1
 exit "$failed"
