@@ -19,7 +19,7 @@ failed=0
 run_statusline() {
   local sandbox=$1 fixture=$2
   HOME="$sandbox" NO_COLOR=1 STATUSLINE_NOW="$test_now" \
-    env -u ENABLE_PROMPT_CACHING_1H bash "$root/statusline.sh" \
+    env -u ENABLE_PROMPT_CACHING_1H -u CLAUDE_CONFIG_DIR bash "$root/statusline.sh" \
     < "$root/tests/fixtures/$fixture.json" >/dev/null
 }
 
@@ -124,7 +124,7 @@ check_wk_dims_foreign_accounts() {
   HOME="$sandbox" STATUSLINE_NOW="$test_now" \
     bash "$root/tests/setup/zwei-accounts.sh" "$sandbox" >/dev/null
   output=$(HOME="$sandbox" STATUSLINE_NOW="$test_now" \
-    env -u NO_COLOR -u ENABLE_PROMPT_CACHING_1H bash "$root/statusline.sh" \
+    env -u NO_COLOR -u ENABLE_PROMPT_CACHING_1H -u CLAUDE_CONFIG_DIR bash "$root/statusline.sh" \
     < "$root/tests/fixtures/zwei-accounts.json")
   rm -rf "$sandbox"
   if [[ "$output" != *"${own_color}wk A 24% (5.2d) "* ]]; then
@@ -142,9 +142,74 @@ check_wk_dims_foreign_accounts() {
   printf 'ok     snapshots (fremde Accounts im wk-Segment abgeblendet)\n'
 }
 
+# Konto-Erkennung ueber CLAUDE_CONFIG_DIR: ~/.claude.json nennt A, der eigene Ordner des
+# Workers nennt B. As Snapshot traegt denselben Wochen-Reset wie der Payload, ueber den
+# Reset ginge der Stand also an A. Mit eigenem Ordner gehoert er sicher B, A bleibt
+# unangetastet, und der Jarvis-Snapshot entsteht nicht, den schreibt nur das Systemkonto.
+check_config_dir_owns_reading() {
+  local home accounts captured_a captured_b
+  home=$(mktemp -d)
+  accounts="$home/.claude/statusline-accounts"
+  (
+    # shellcheck source=tests/setup/lib.sh
+    . "$root/tests/setup/lib.sh"
+    setup_accounts "$home" "$test_now" 78 77760 40 -3600
+    write_snapshot "$home" "$ACCT_A" "$((test_now - 100))" "$((test_now - 600))" \
+      20 1789318800 10 "$((test_now + 3600))"
+    mkdir -p "$home/konto-b"
+    printf '{ "oauthAccount": { "accountUuid": "%s" } }\n' "$ACCT_B" > "$home/konto-b/.claude.json"
+  )
+  HOME="$home" NO_COLOR=1 STATUSLINE_NOW="$test_now" CLAUDE_CONFIG_DIR="$home/konto-b" \
+    env -u ENABLE_PROMPT_CACHING_1H bash "$root/statusline.sh" \
+    < "$root/tests/fixtures/zwei-accounts.json" >/dev/null
+  captured_a=$(jq -r '.captured_at' "$accounts/$acct_a.json")
+  captured_b=$(jq -r '.captured_at' "$accounts/$acct_b.json")
+  if [ -e "$home/.claude/jarvis-rate-limits.json" ]; then
+    rm -rf "$home"
+    printf 'FEHLER snapshots: Worker-Konto schreibt den Jarvis-Snapshot\n'
+    return 1
+  fi
+  rm -rf "$home"
+  if [ "$captured_b" != "$test_now" ] || [ "$captured_a" = "$test_now" ]; then
+    printf 'FEHLER snapshots: Stand ging an A (%s) statt an B (%s)\n' "$captured_a" "$captured_b"
+    return 1
+  fi
+  printf 'ok     snapshots (eigener Konfigordner bestimmt das Konto)\n'
+}
+
+# Gegenprobe ohne CLAUDE_CONFIG_DIR: dieselbe Konstellation ordnet den Stand ueber den
+# Wochen-Reset A zu, wie vor der Konto-Erkennung, und der Jarvis-Snapshot entsteht.
+check_without_config_dir_uses_home() {
+  local home accounts captured_a
+  home=$(mktemp -d)
+  accounts="$home/.claude/statusline-accounts"
+  (
+    # shellcheck source=tests/setup/lib.sh
+    . "$root/tests/setup/lib.sh"
+    setup_accounts "$home" "$test_now" 78 77760 40 -3600
+    write_snapshot "$home" "$ACCT_A" "$((test_now - 100))" "$((test_now - 600))" \
+      20 1789318800 10 "$((test_now + 3600))"
+  )
+  run_statusline "$home" zwei-accounts
+  captured_a=$(jq -r '.captured_at' "$accounts/$acct_a.json")
+  if [ ! -e "$home/.claude/jarvis-rate-limits.json" ]; then
+    rm -rf "$home"
+    printf 'FEHLER snapshots: Systemkonto schreibt keinen Jarvis-Snapshot\n'
+    return 1
+  fi
+  rm -rf "$home"
+  if [ "$captured_a" != "$test_now" ]; then
+    printf 'FEHLER snapshots: ohne Konfigordner ging der Stand nicht an A\n'
+    return 1
+  fi
+  printf 'ok     snapshots (ohne Konfigordner zaehlt ~/.claude.json)\n'
+}
+
 check_first_seen_survives_unreadable_snapshot || failed=1
 check_stray_files_do_not_block_writes || failed=1
 check_mail_follows_login || failed=1
 check_mail_not_given_to_foreign_owner || failed=1
 check_wk_dims_foreign_accounts || failed=1
+check_config_dir_owns_reading || failed=1
+check_without_config_dir_uses_home || failed=1
 exit "$failed"

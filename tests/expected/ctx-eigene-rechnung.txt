@@ -1,0 +1,4 @@
+/opt/projekt
+Opus 5 (1M) | effort xhigh
+ctx ██░░░░░░░░ 17% (171.1k/1M) | cache 5m
+5h 23% (3h20m) | wk 24% | d +2% (5.2d)

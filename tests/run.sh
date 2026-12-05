@@ -24,10 +24,11 @@ for fixture in "$root"/tests/fixtures/*.json; do
   # ENABLE_PROMPT_CACHING_1H aus der Umgebung wuerde das Cache-Segment veraendern und
   # das Ergebnis von der Shell des Ausfuehrenden abhaengig machen.
   # CLAUDE_STATUSLINE_SWITCH_URL aus der Shell des Ausfuehrenden darf die
-  # Erwartungen nicht veraendern, nur eine Env-Datei setzt sie. Die +-Expansion
+  # Erwartungen nicht veraendern, nur eine Env-Datei setzt sie. CLAUDE_CONFIG_DIR eines
+  # Orca-Workers wuerde die Identitaet ausserhalb der Sandbox lesen. Die +-Expansion
   # haelt bash 3.2 bei leerem Array und set -u still.
   actual=$(HOME="$sandbox" NO_COLOR=1 STATUSLINE_NOW="$test_now" \
-    env -u ENABLE_PROMPT_CACHING_1H -u CLAUDE_STATUSLINE_SWITCH_URL \
+    env -u ENABLE_PROMPT_CACHING_1H -u CLAUDE_CONFIG_DIR -u CLAUDE_STATUSLINE_SWITCH_URL \
     ${extra_env[@]+"${extra_env[@]}"} bash "$script" < "$fixture")
   rm -rf "$sandbox"
 

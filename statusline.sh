@@ -4,7 +4,7 @@
 
 # Single Source of Truth für die Version. Der Release-Workflow prüft, dass der
 # gepushte Tag (v<X>) exakt hierzu passt -> kein Drift zwischen Tag und Skript.
-VERSION="1.6.2"
+VERSION="1.7.0"
 
 # --version / -v / version: nur ausgeben und raus, bevor von stdin gelesen wird.
 # Im Normalbetrieb ruft Claude Code das Skript ohne Argumente auf ($1 leer).
@@ -84,16 +84,26 @@ IFS="$FIELD_SEP" read -r rate_limits_json captured_at cwd model total_tok used_p
     opt(.transcript_path)
   ] | join("\u001f")' 2>/dev/null)"
 
+# Orca-Worker auf Konto B oder C laufen unter eigenem CLAUDE_CONFIG_DIR, und Claude Code
+# liest die Identitaet dann aus dessen .claude.json. Die Statuszeile erbt die Variable.
+# Ein eigener Ordner gehoert genau einem Konto: Die Limits dieser Session sind dann sicher
+# die des Logins, die Zuordnung ueber den Wochen-Reset unten entfaellt.
+claude_identity="${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}"
+claude_identity="${claude_identity:-$HOME/.claude.json}"
+own_login=false
+[ -n "${CLAUDE_CONFIG_DIR:-}" ] && own_login=true
+
 # Jarvis-Cockpit: rate_limits-Snapshot rausschreiben. Das Agent-SDK liefert die
 # Auslastung nicht, nur dieser Statusline-Payload hat sie -> Jarvis liest die Datei.
-if [ -n "$rate_limits_json" ]; then
+# Nur das Systemkonto schreibt sie, sonst springt das Cockpit zwischen den Konten.
+if [ -n "$rate_limits_json" ] && [ -z "${CLAUDE_CONFIG_DIR:-}" ]; then
   [ -d ~/.claude ] || mkdir -p ~/.claude 2>/dev/null
   printf '{"rate_limits":%s,"captured_at":%s}\n' "$rate_limits_json" "$captured_at" \
     > ~/.claude/jarvis-rate-limits.json 2>/dev/null
 fi
 
 # --- Account-Identitaet und Snapshot ---
-# Der Payload nennt den Account nicht, ~/.claude.json schon. Beides zusammen ergibt
+# Der Payload nennt den Account nicht, die .claude.json des Logins schon. Beides ergibt
 # einen Stand pro Account, aus dem sich der gerade inaktive spaeter ablesen laesst.
 # Ohne Limits im Payload wird nichts geschrieben, sonst wuerde eine Sitzung vor der
 # ersten API-Antwort einen echten Stand mit einem leeren ueberschreiben.
@@ -125,13 +135,13 @@ SNAPSHOTS_JQ='def snapshots:
 snapshot_files=("$acct_dir"/*.json)
 IFS="$FIELD_SEP" read -r login_read login_uuid acct_owner acct_replace first_seen old_limits \
   login_mail owner_mail \
-  <<< "$(jq -n -R -r --slurpfile claude "$HOME/.claude.json" --arg r "$weekly_reset" \
-    --argjson now "$NOW" "$SNAPSHOTS_JQ"'
+  <<< "$(jq -n -R -r --slurpfile claude "$claude_identity" --arg r "$weekly_reset" \
+    --argjson now "$NOW" --argjson own_login "$own_login" "$SNAPSHOTS_JQ"'
   def oneline: tostring | gsub("[\n\u001f]"; " ");
   ($claude[0].oauthAccount.accountUuid // "") as $login
   | snapshots as $all
   | ($all | map(select(.uuid == $login)) | first | .rate_limits.seven_day.resets_at // 0) as $known
-  | (if $login == "" or $r == "" then [$login, 0]
+  | (if $login == "" or $r == "" or $own_login then [$login, 0]
      else ($r | tonumber) as $reset
        | [$all[] | select(.rate_limits.seven_day.resets_at == $reset) | .uuid] as $hits
        | any($all[]; .uuid != $login and .rate_limits.seven_day.resets_at == $known) as $poisoned
@@ -563,7 +573,13 @@ seg_ctx=""
 if [ -n "$used_tok" ]; then
   format_tokens used_fmt "$used_tok"
   format_tokens total_fmt "$total_tok"
+  # used_percentage misst seit Claude Code 2.1.337 gegen das Fenster der automatischen
+  # Komprimierung, nicht gegen das Kontextfenster. Die Anzeige zeigt die Fuellung des
+  # Fensters, deshalb rechnet sie selbst, sobald die Fenstergroesse bekannt ist.
   pct_int="${used_pct:-0}"
+  if [ -n "$total_tok" ] && [ "$total_tok" -gt 0 ]; then
+    pct_int=$(( (used_tok * 100 + total_tok / 2) / total_tok ))
+  fi
   pct_color col "$pct_int"
   make_bar bar "$pct_int"
   if [ -n "$total_fmt" ]; then

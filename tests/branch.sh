@@ -22,7 +22,7 @@ detached_sha=$(git -C "$sandbox/repo" rev-parse --short HEAD)
 branch_line() {
   jq -n --arg cwd "$1" '{workspace: {current_dir: $cwd}, model: {display_name: "M"}}' \
     | HOME="$sandbox/home" NO_COLOR=1 STATUSLINE_NOW="$test_now" \
-      env -u ENABLE_PROMPT_CACHING_1H bash "$root/statusline.sh" | head -1
+      env -u ENABLE_PROMPT_CACHING_1H -u CLAUDE_CONFIG_DIR bash "$root/statusline.sh" | head -1
 }
 
 expect_branch() {
