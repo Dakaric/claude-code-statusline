@@ -88,8 +88,9 @@ IFS="$FIELD_SEP" read -r rate_limits_json captured_at cwd model total_tok used_p
 # liest die Identitaet dann aus dessen .claude.json. Die Statuszeile erbt die Variable.
 # Ein eigener Ordner gehoert einem Konto: Kennt dessen Login noch kein laufendes Fenster,
 # gehoert der Stand ihm, auch wenn ein fremder Snapshot denselben Wochen-Reset traegt.
-# Laeuft schon ein Fenster, gilt die Zuordnung ueber den Wochen-Reset unten wie sonst,
-# denn ein /login im Ordner laesst offene Sessions das alte Konto melden.
+# Ein /login im Ordner laesst offene Sessions aber das alte Konto melden. Deren Stand
+# verraet sich, wenn Wochen- und 5h-Reset beide zu einem fremden Snapshot passen, oder
+# wenn der Login schon ein laufendes Fenster hat. Dann gilt die Zuordnung unten wie sonst.
 claude_identity="${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}"
 claude_identity="${claude_identity:-$HOME/.claude.json}"
 own_login=false
@@ -138,12 +139,19 @@ snapshot_files=("$acct_dir"/*.json)
 IFS="$FIELD_SEP" read -r login_read login_uuid acct_owner acct_replace first_seen old_limits \
   login_mail owner_mail \
   <<< "$(jq -n -R -r --slurpfile claude "$claude_identity" --arg r "$weekly_reset" \
-    --argjson now "$NOW" --argjson own_login "$own_login" "$SNAPSHOTS_JQ"'
+    --arg f "$five_h_reset" --argjson now "$NOW" --argjson own_login "$own_login" "$SNAPSHOTS_JQ"'
   def oneline: tostring | gsub("[\n\u001f]"; " ");
   ($claude[0].oauthAccount.accountUuid // "") as $login
   | snapshots as $all
   | ($all | map(select(.uuid == $login)) | first | .rate_limits.seven_day.resets_at // 0) as $known
-  | (if $login == "" or $r == "" or ($own_login and $known <= $now) then [$login, 0]
+  | (if $login == "" or $r == ""
+       or ($own_login and $known <= $now
+           and ($f == ""
+                or (($f | tonumber) as $f5 | ($r | tonumber) as $wk
+                    | any($all[]; .uuid != $login and .rate_limits.seven_day.resets_at == $wk
+                        and .rate_limits.five_hour.resets_at == $f5)
+                    | not)))
+     then [$login, 0]
      else ($r | tonumber) as $reset
        | [$all[] | select(.rate_limits.seven_day.resets_at == $reset) | .uuid] as $hits
        | any($all[]; .uuid != $login and .rate_limits.seven_day.resets_at == $known) as $poisoned

@@ -207,6 +207,45 @@ check_config_dir_keeps_reset_matching() {
   printf 'ok     snapshots (laufendes Fenster im Konfigordner zaehlt den Reset)\n'
 }
 
+# Frisch eingeloggtes Konto C ohne Snapshot im Ordner konto-c. Der Payload hat 5h-Reset
+# 1788882000. Passt As Snapshot nur im Wochen-Reset, gehoert der Stand C. Passt er auch im
+# 5h-Reset, stammt der Stand aus einer Session von vor dem /login und geht an A.
+# Argument: 5h-Reset in As Snapshot. Ausgabe: Besitzer des Stands, A oder C.
+owner_for_fresh_login() {
+  local home accounts acct_c="cccccccc-0000-0000-0000-000000000003" owner
+  home=$(mktemp -d)
+  accounts="$home/.claude/statusline-accounts"
+  (
+    # shellcheck source=tests/setup/lib.sh
+    . "$root/tests/setup/lib.sh"
+    setup_accounts "$home" "$test_now" 78 77760 40 -3600
+    write_snapshot "$home" "$ACCT_A" "$((test_now - 100))" "$((test_now - 600))" \
+      20 1789318800 10 "$1"
+  )
+  mkdir -p "$home/konto-c"
+  printf '{ "oauthAccount": { "accountUuid": "%s" } }\n' "$acct_c" > "$home/konto-c/.claude.json"
+  HOME="$home" NO_COLOR=1 STATUSLINE_NOW="$test_now" CLAUDE_CONFIG_DIR="$home/konto-c" \
+    env -u ENABLE_PROMPT_CACHING_1H bash "$root/statusline.sh" \
+    < "$root/tests/fixtures/zwei-accounts.json" >/dev/null
+  owner=-
+  [ "$(jq -r '.captured_at' "$accounts/$acct_a.json")" = "$test_now" ] && owner=A
+  [ -e "$accounts/$acct_c.json" ] && owner="${owner#-}C"
+  rm -rf "$home"
+  printf '%s' "$owner"
+}
+
+check_fresh_login_in_config_dir() {
+  local own stale
+  own=$(owner_for_fresh_login "$((test_now + 3600))")
+  stale=$(owner_for_fresh_login 1788882000)
+  if [ "$own" != C ] || [ "$stale" != A ]; then
+    printf 'FEHLER snapshots: frischer Login, eigener Stand an %s (erwartet C), alter an %s (erwartet A)\n' \
+      "$own" "$stale"
+    return 1
+  fi
+  printf 'ok     snapshots (frischer Login im Konfigordner, alter Stand bleibt beim alten Konto)\n'
+}
+
 # Gegenprobe ohne CLAUDE_CONFIG_DIR: dieselbe Konstellation ordnet den Stand ueber den
 # Wochen-Reset A zu, wie vor der Konto-Erkennung, und der Jarvis-Snapshot entsteht.
 check_without_config_dir_uses_home() {
@@ -242,5 +281,6 @@ check_mail_not_given_to_foreign_owner || failed=1
 check_wk_dims_foreign_accounts || failed=1
 check_config_dir_owns_reading || failed=1
 check_config_dir_keeps_reset_matching || failed=1
+check_fresh_login_in_config_dir || failed=1
 check_without_config_dir_uses_home || failed=1
 exit "$failed"
