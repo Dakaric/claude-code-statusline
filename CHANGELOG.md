@@ -2,6 +2,16 @@
 
 What changed in each release, in plain words. Newest first.
 
+## 1.7.0 - 2026-12-05
+
+### Added
+
+- **Sessions with their own config folder are counted for their own account.** Claude Code reads the login from `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is set, for example for agents that run on a second subscription. The status line now does the same. Such a folder belongs to one account, so as long as that account has no running weekly window on record, its readings go straight to it, even when another account shares the weekly reset. A reading whose weekly and five-hour reset both match another account still goes to that account, since it comes from a session opened before a `/login` in that folder. Only sessions without the variable write `~/.claude/jarvis-rate-limits.json`, so that file no longer jumps between accounts.
+
+### Fixed
+
+- **The context bar shows how full the window is again.** Since Claude Code 2.1.337, `used_percentage` measures against the auto-compact threshold instead of the whole window, so a 1M session at 171k read 43% instead of 17%. The status line now divides the tokens in use by `context_window_size` itself and uses `used_percentage` only when the payload carries no window size.
+
 ## 1.6.2 - 2026-11-06
 
 ### Changed

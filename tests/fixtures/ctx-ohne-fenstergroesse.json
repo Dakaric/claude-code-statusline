@@ -1,0 +1,18 @@
+{
+  "workspace": { "current_dir": "/opt/projekt" },
+  "model": { "display_name": "Opus 5 (1M)" },
+  "effort": { "level": "xhigh" },
+  "context_window": {
+    "used_percentage": 43,
+    "current_usage": {
+      "input_tokens": 2,
+      "output_tokens": 251,
+      "cache_creation_input_tokens": 964,
+      "cache_read_input_tokens": 169869
+    }
+  },
+  "rate_limits": {
+    "five_hour": { "used_percentage": 23, "resets_at": 1788882000 },
+    "seven_day": { "used_percentage": 24, "resets_at": 1789318800 }
+  }
+}

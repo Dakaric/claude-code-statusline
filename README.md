@@ -55,7 +55,7 @@ The split is the point. The first two lines barely change within a session, the 
 | Daily pacing | `d +6% (3.2d)` | with one known account |
 | Runway | `rw 2.4d @52/d`, `rw oo @20/d +8/d` | with two or more known accounts |
 | Account switch | `-> B`, `⇄` | `-> B` when another account is the better place to work; both are links once click-to-switch is set up |
-| Context window | `ctx ███░░░░░░░ 28% (280k/1M)` | progress bar, green → yellow → red as it fills |
+| Context window | `ctx ███░░░░░░░ 28% (280k/1M)` | progress bar, green → yellow → red as it fills; the share of the full window, computed from the tokens in use |
 
 Every percentage colours itself: green under 50%, yellow from 50%, red from 80%.
 
@@ -96,6 +96,8 @@ Accounts are labelled `A`, `B`, `C` in the order they were first seen. The UUID 
 ```
 
 **Numbers land on the account they came from, not on the one you're logged into.** `/login` is global, but the limits in a session's payload come from that session's last reply, so sessions that were open before you switched keep reporting the old account. The status line tells them apart by the weekly `resets_at`, which is a different moment for every account. A reading that matches no known window and can't be a new window of the logged-in account is dropped rather than filed under the wrong name. Within one window usage never goes down, so a lower reading than the stored one is an older reply and is ignored as well.
+
+**Sessions with their own config folder belong to their account.** Claude Code reads the login from `$CLAUDE_CONFIG_DIR/.claude.json` when `CLAUDE_CONFIG_DIR` is set, and the status line inherits the variable. Such a folder holds one login, so while that account has no running weekly window on record, its readings go straight to it, even if another account happens to share the weekly reset. A `/login` inside the folder still leaves open sessions reporting the old account, so readings are matched by weekly reset as usual when the account already has a running window, or when both the weekly and the five-hour reset match another account. The snapshots under `~/.claude/statusline-accounts/` stay shared, so every session sees all accounts.
 
 **The inactive account's numbers are exact.** Nothing can move its usage without a session reporting it, and if its window expires while it sits idle, it is back to zero: its own `resets_at` says so.
 
@@ -258,7 +260,7 @@ Claude Code pipes a JSON object to the status line command on every refresh. The
 |-------|--------|
 | `workspace.current_dir` / `cwd` | directory, git branch |
 | `model.display_name` | model |
-| `context_window.{context_window_size, used_percentage, current_usage}` | context window bar |
+| `context_window.{context_window_size, used_percentage, current_usage}` | context window bar: tokens in `current_usage` over `context_window_size`, `used_percentage` only when the size is missing |
 | `rate_limits.{five_hour, weekly, weekly_opus}.used_percentage` | 5h / weekly / weekly-opus |
 | `rate_limits.*.resets_at` | the 5h countdown, pacing, runway and switch hint |
 | `prompt_cache.{expires_at, ttl}` | prompt-cache countdown |
@@ -267,13 +269,15 @@ Claude Code pipes a JSON object to the status line command on every refresh. The
 | `transcript_path` | context-quality score, prompt-cache fallback on older versions |
 | `vim.mode` | vim indicator |
 
-The account identity is the one thing the payload does not carry. It comes from `oauthAccount.accountUuid` in `~/.claude.json`.
+The account identity is the one thing the payload does not carry. It comes from `oauthAccount.accountUuid` in `~/.claude.json`, or in `$CLAUDE_CONFIG_DIR/.claude.json` when that variable is set.
+
+The context percentage is computed here as well. Since Claude Code 2.1.337, `used_percentage` measures against the auto-compact threshold rather than the whole window, so a 1M session at 171k showed 43% instead of 17%. The bar shows how full the window is, so it divides the tokens in use by `context_window_size` and falls back to `used_percentage` only when the payload has no size.
 
 Rate-limit keys drift between CLI versions (`weekly` vs `seven_day`), so the script takes the **max** of the known aliases instead of trusting one. The transcript is read in a single `jq` pass for the last assistant timestamp that drives the cache countdown.
 
 ### Rate-limit snapshot
 
-The Claude Code Agent SDK doesn't expose rate-limit usage: only this status line payload carries it. So on every refresh the script also tees a small snapshot to `~/.claude/jarvis-rate-limits.json`:
+The Claude Code Agent SDK doesn't expose rate-limit usage: only this status line payload carries it. So on every refresh the script also tees a small snapshot to `~/.claude/jarvis-rate-limits.json`. Only sessions without `CLAUDE_CONFIG_DIR` write it, so sessions running on other accounts through their own config folder no longer mix into it:
 
 ```json
 { "rate_limits": { ... }, "captured_at": 1751021400 }

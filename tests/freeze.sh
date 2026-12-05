@@ -18,7 +18,7 @@ for fixture in "$root"/tests/fixtures/*.json; do
     HOME="$sandbox" STATUSLINE_NOW="$test_now" bash "$setup" "$sandbox" >/dev/null
   fi
   HOME="$sandbox" NO_COLOR=1 STATUSLINE_NOW="$test_now" \
-    env -u ENABLE_PROMPT_CACHING_1H -u CLAUDE_STATUSLINE_SWITCH_URL \
+    env -u ENABLE_PROMPT_CACHING_1H -u CLAUDE_CONFIG_DIR -u CLAUDE_STATUSLINE_SWITCH_URL \
     ${extra_env[@]+"${extra_env[@]}"} bash "$root/statusline.sh" < "$fixture" \
     > "$root/tests/expected/$name.txt"
   rm -rf "$sandbox"
